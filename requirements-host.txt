@@ -1,0 +1,2 @@
+# Used by tools/make_certs.py when the installed OpenSSL cannot set leaf dates.
+cryptography>=42

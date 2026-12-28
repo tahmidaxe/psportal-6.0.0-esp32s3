@@ -1,0 +1,50 @@
+menu "PS Portal Jailbreak device"
+
+    config PSPP_AP_SSID
+        string "Access point SSID"
+        default "PSPortalJailbreak"
+        help
+            The standalone network the Portal joins. Keep the default unless
+            you have a reason: documentation and troubleshooting assume it.
+
+    config PSPP_AP_PASSWORD
+        string "Access point password (empty = open network)"
+        default ""
+        help
+            Empty (default) creates an open network: zero-friction joining on
+            the Portal, and the AP has no internet access, so the only thing
+            an interloper within WiFi range could do is browse the exploit
+            page and download the launcher APK.
+            Set 8-63 characters to force WPA2-PSK instead.
+
+    config PSPP_AP_CHANNEL
+        int "Access point channel"
+        default 1
+        range 1 13
+        help
+            WiFi channel for the access point. Change if channel 1 is noisy
+            in your environment; the Portal roams to whatever the AP picks.
+
+    config PSPP_MAX_CLIENTS
+        int "Maximum associated clients"
+        default 4
+        range 1 4
+        help
+            How many devices may join the AP at once. The Portal plus one
+            laptop (for adb / launcher download) is the expected case.
+
+    config PSPP_TX_POWER_QDBM
+        int "WiFi transmit power (in 0.25 dBm units)"
+        default 60
+        range 8 84
+        help
+            Maximum transmit power for the access point, in the driver's
+            native 0.25 dBm units: 60 = 15.0 dBm (default for ESP32-WROOM-32),
+            80 = 20.0 dBm.
+            15 dBm gives solid range on ESP32-WROOM-32 while avoiding USB
+            brownouts on weaker cables/ports. If building for an ESP32-C3
+            SuperMini/Mini board, lower this to 34 (8.5 dBm) to avoid RF
+            distortion. The driver snaps to its internal table; the boot log
+            prints what was applied.
+
+endmenu
