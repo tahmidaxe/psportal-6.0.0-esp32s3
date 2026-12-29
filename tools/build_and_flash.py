@@ -3,7 +3,7 @@
 
     python tools/build_and_flash.py --port COM3      # build + flash (Windows)
     python tools/build_and_flash.py --no-flash       # build only
-    python tools/build_and_flash.py --apk --port COM3 # also bundle Vulcan APK
+    python tools/build_and_flash.py --apk --port COM3 # bundle Vulcan Portal APK
     python tools/build_and_flash.py --fw73 --port COM3 # Portal FW 7.3.0 chain
     python tools/build_and_flash.py --fw73 --apk --port COM3 # FW 7.3.0 + APK
     python tools/build_and_flash.py --target esp32c3 # alternate target
@@ -11,11 +11,11 @@
 Pipeline:
   1. tools/make_certs.py        -> certs/ (fresh 365-day leaf per build)
   2. (default)  embed www/ (injecting local ~/.android/adbkey.pub)
-     (--apk)    stage build/www_variant/ using prebuilt root_adb_payload_apk.js
+     (--apk)    stage .build-staging/www_variant/ using prebuilt root_adb_payload_apk.js
                 and patched ROOT_DEX_SIZE; can be combined with --fw73, in
                 which case the 7_3_0_WIP staging is used and the launcher
                 install step is included in rc.sh
-     (--fw73)   stage build/www_fw73/ from 7_3_0_WIP (Portal FW 7.3.0),
+     (--fw73)   stage .build-staging/www_fw73/ from 7_3_0_WIP,
                 with the local ADB key and ESP32 exfil endpoint substituted;
                 without --apk the launcher install is skipped
   3. tools/make_web_content.py  -> main/generated/web_content.{c,h}
@@ -23,10 +23,8 @@ Pipeline:
   5. Flash firmware             (unless --no-flash)
   6. (--apk) esptool write_flash 0x300000 <apk>
 
-APK pin: Vulcan v0.37.1 from
-https://github.com/krishnanunnir/vulcan-launcher/releases/tag/v0.37.1,
-verified against the release's SHA256SUMS and the pinned SHA-256 below.
-Pass --apk-path to use a local file instead of downloading (still verified).
+APK pin: assets/Vulcan-Portal-0.37.1-45.apk, verified against its pinned
+SHA-256 below. Pass --apk-path to select another copy with the same hash.
 
 Supports standard ESP-IDF installations (IDF_PATH / ~/esp/esp-idf /
 C:\\Espressif) as well as PlatformIO's bundled ESP-IDF (~/.platformio).
@@ -42,7 +40,6 @@ import re
 import shutil
 import subprocess
 import sys
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -52,14 +49,11 @@ REPO = PROJ                                     # standalone repo root
 
 DEFAULT_TARGET = "esp32s3"
 
-VULCAN_VERSION = "v0.37.1"
-VULCAN_BASE = (f"https://github.com/krishnanunnir/vulcan-launcher"
-               f"/releases/download/{VULCAN_VERSION}")
-VULCAN_APK_URL = f"{VULCAN_BASE}/vulcan-launcher.apk"
-VULCAN_SUMS_URL = f"{VULCAN_BASE}/SHA256SUMS"
-VULCAN_SHA256 = ("34367f055229ee9255186e8de9e588a142f1c1900834c71e0b0f41932d96184e")
+PORTAL_APK = PROJ / "assets" / "Vulcan-Portal-0.37.1-45.apk"
+PORTAL_APK_SHA256 = "776bd3886c86205273e5521d4badcb39dfb47b7372af83128fb9c8d881428818"
 
 APK_PARTITION_OFFSET = 0x300000
+APK_PARTITION_SIZE = 0x100000
 
 CACHE = PROJ / ".cache"
 BUILD_DIR = PROJ / "build"
@@ -209,29 +203,17 @@ def sha256_file(path: Path) -> str:
 
 def get_apk(apk_path: str | None) -> Path:
     """Return a verified local path to the launcher APK."""
-    if apk_path:
-        apk = Path(apk_path)
-    else:
-        CACHE.mkdir(exist_ok=True)
-        apk = CACHE / "vulcan-launcher.apk"
-        if not apk.exists():
-            print(f"downloading Vulcan {VULCAN_VERSION} ...")
-            urllib.request.urlretrieve(VULCAN_APK_URL, apk)
+    apk = Path(apk_path) if apk_path else PORTAL_APK
+    if not apk.is_file():
+        sys.exit(f"launcher APK not found: {apk}")
 
     got = sha256_file(apk)
-    if got != VULCAN_SHA256:
-        sys.exit(f"APK sha256 mismatch!\n  want {VULCAN_SHA256}\n  got  {got}\n"
+    if got != PORTAL_APK_SHA256:
+        sys.exit(f"APK sha256 mismatch!\n  want {PORTAL_APK_SHA256}\n  got  {got}\n"
                  f"  ({apk})")
-    if not apk_path:
-        try:
-            sums = urllib.request.urlopen(VULCAN_SUMS_URL, timeout=30).read().decode()
-            upstream = sums.split()[0]
-            if upstream != VULCAN_SHA256:
-                print(f"WARNING: upstream SHA256SUMS ({upstream}) differs from "
-                      f"the pinned hash; trusting the pin.")
-        except Exception as e:  # noqa: BLE001 - network hiccup must not block
-            print(f"NOTE: could not fetch upstream SHA256SUMS ({e}); "
-                  f"pin verified locally.")
+    if apk.stat().st_size > APK_PARTITION_SIZE:
+        sys.exit(f"APK is too large for the launcher partition "
+                 f"({apk.stat().st_size} > {APK_PARTITION_SIZE} bytes)")
     print(f"APK ok: {apk} ({apk.stat().st_size} bytes)")
     return apk
 
@@ -362,8 +344,9 @@ def stage_fw73_variant(with_apk: bool = False) -> Path:
           "R=1; i=0; while [ $R -ne 0 ] && [ $i -lt 3 ]; do pm install -r -g $L >> $P 2>&1; R=$?; i=$((i+1)); if [ $R -ne 0 ]; then sleep 2; fi; done; echo PMRC=$R >> $P; chmod 644 $P",
           "curl -s --data-binary @$P http://192.168.4.1/rb >/dev/null 2>&1",
           "if [ $R -ne 0 ]; then cmd package install -r -g -S $S < $L >> $P 2>&1; echo CMDRC=$? >> $P; chmod 644 $P; curl -s --data-binary @$P http://192.168.4.1/rb >/dev/null 2>&1; fi",
-          "echo INSTALLED=$(pm path dev.vulcanlauncher 2>/dev/null | head -1) >> $P; chmod 644 $P",
-          "am start -n dev.vulcanlauncher/dev.vulcanlauncher.MainActivity >> $P 2>&1; echo AMRC=$? >> $P; chmod 644 $P",
+          "echo INSTALLED=$(pm path dev.vulcanlauncher.portal 2>/dev/null | head -1) >> $P; chmod 644 $P",
+          "cmd role add-role-holder android.app.role.HOME dev.vulcanlauncher.portal >> $P 2>&1; echo HOMERC=$? >> $P; chmod 644 $P",
+          "am start -n dev.vulcanlauncher.portal/dev.vulcanlauncher.MainActivity >> $P 2>&1; echo AMRC=$? >> $P; chmod 644 $P",
           "curl -s --data-binary @$P http://192.168.4.1/rb >/dev/null 2>&1",
           "echo -n u:r:adbd:s0>/proc/self/attr/current;setprop service.adb.tcp.port 5555",
           "echo -n u:r:usbd:s0>/proc/self/attr/current;setprop ctl.restart adbd; sleep 1"
@@ -488,12 +471,12 @@ def main() -> None:
     ap.add_argument("--target", default=DEFAULT_TARGET,
                     help=f"ESP-IDF target chip (default: {DEFAULT_TARGET})")
     ap.add_argument("--apk", action="store_true",
-                    help="bundle the Vulcan launcher (verified download) and "
+                    help="bundle the pinned Vulcan Portal launcher and "
                          "flash it to 0x300000; combined with --fw73 it uses "
                          "the 7_3_0_WIP web staging and enables the launcher "
                          "install step, otherwise the with-apk DEX variant")
     ap.add_argument("--apk-path", default=None,
-                    help="use this local APK instead of downloading (still "
+                    help="use this local APK instead of assets/ (still "
                          "sha256-verified, implies --apk)")
     ap.add_argument("--fw73", action="store_true",
                     help="build the Portal FW 7.3.0 web variant from "
@@ -518,7 +501,7 @@ def main() -> None:
     run([sys.executable, HERE / "make_certs.py"])
 
     # 2./3. Web content. With --apk/--apk-path, verify the APK up front so a
-    # bad download fails before any build work. --fw73 selects the 7_3_0_WIP
+    # mismatched asset fails before any build work. --fw73 selects the 7_3_0_WIP
     # staging whether or not the APK is bundled; when --apk is present the
     # staged rc.sh fetches /launcher.apk from this ESP32 and step 6 writes the
     # APK to 0x300000.

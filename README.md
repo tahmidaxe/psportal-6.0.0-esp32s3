@@ -62,7 +62,7 @@ adb start-server
 python tools/build_and_flash.py --target esp32s3 --fw73 --apk --adbkey C:\path\to\adbkey.pub --port COM5
 ```
 
-The helper downloads and verifies the pinned Vulcan release when the APK is not supplied with `--apk-path`. It writes the application image through ESP-IDF and places the APK at flash offset `0x300000`. The partition table reserves 1 MiB for that asset.
+The helper uses [`assets/Vulcan-Portal-0.37.1-45.apk`](assets/Vulcan-Portal-0.37.1-45.apk), verifies its pinned SHA-256, and writes it at flash offset `0x300000`. The partition table reserves 1 MiB for the APK. This Portal edition has package ID `dev.vulcanlauncher.portal`, so the generated install script launches `dev.vulcanlauncher.portal/dev.vulcanlauncher.MainActivity` and selects it for the Android HOME role. It has a different package ID from the earlier stock Vulcan app; an existing stock installation on the Portal is not removed by flashing the ESP32.
 
 Web staging is kept in `.build-staging/`, separate from the ESP-IDF `build/` directory. This allows the same command to work from a fresh checkout before CMake has created its build tree.
 

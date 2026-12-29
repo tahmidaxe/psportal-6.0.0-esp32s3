@@ -1,8 +1,8 @@
 # Validation record
 
-This file separates device observations from the conclusions drawn from them. It combines the earlier controlled validation record with the final ESP32-S3 session in which the user confirmed that Vulcan opened.
+This file separates device observations from the conclusions drawn from them. It records the successful ESP32-S3 and Portal session with the original Vulcan APK, followed by the later flash of the Portal-specific APK.
 
-## Final run
+## Portal run with the original launcher
 
 | Check | Result | Evidence |
 | --- | --- | --- |
@@ -17,7 +17,24 @@ This file separates device observations from the conclusions drawn from them. It
 | Root stage | Pass | Report stream included `raw.verdict SHELL_OK` |
 | Launcher | Pass | User saw the Vulcan setup screen and Vulcan settings |
 
-## Serial evidence from the final run
+## Launcher refresh on December 28, 2026
+
+The ESP32-S3 was rebuilt and reflashed on `COM5` with `assets/Vulcan-Portal-0.37.1-45.apk`. The APK is 902,978 bytes and has SHA-256 `776bd3886c86205273e5521d4badcb39dfb47b7372af83128fb9c8d881428818`. Its manifest identifies package `dev.vulcanlauncher.portal`, version code `45`, version name `0.37.1-portal.5`, and launch activity `dev.vulcanlauncher.MainActivity`. ZIP integrity and the APK signature verified before flashing.
+
+The build script now uses this pinned local APK and generates an install script that starts its package and requests the Android HOME role for it. The new package ID differs from the original `dev.vulcanlauncher`, so a prior installation of the original launcher on the Portal remains installed until it is removed there.
+
+ESP-IDF built the `--fw73 --apk` image for the connected ESP32-S3 v0.2 with 8 MB flash. Esptool wrote the application image and APK at `0x300000`, then verified both writes by hash. After a reset, the board reported the following state over `COM5`:
+
+```text
+AP 'PSPortalJailbreak' up on channel 1 (open), gateway 192.168.4.1
+launcher APK present: 902978 bytes (partition 'launcher' @ 0x300000)
+Server listening on port 443
+http :80 + https :443 up
+```
+
+This confirms the board flash, boot, and local service startup. Installation and launch of this specific APK on the Portal await a new Portal-side run.
+
+## Serial evidence from the original launcher run
 
 The board booted with the following important state.
 
